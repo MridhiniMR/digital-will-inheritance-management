@@ -1,0 +1,24 @@
+# Local secrets/configuration
+.env
+.env.*
+!.env.example
+!.env.*.example
+**/.env
+**/.env.*
+!**/.env.example
+!**/.env.*.example
+
+# Build/runtime artifacts
+node_modules/
+.next/
+out/
+dist/
+coverage/
+*.log
+*.pem
+*.key
+__pycache__/
+*.py[cod]
+.venv/
+**/.venv/
+vector_service/chroma_data/
