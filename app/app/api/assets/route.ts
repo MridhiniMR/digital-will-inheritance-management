@@ -67,7 +67,7 @@ function validDate(value: unknown): string | null | undefined {
   return value;
 }
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
     const session = await getSession();
 
@@ -78,27 +78,66 @@ export async function GET() {
       );
     }
 
-    const [assets] = await pool.execute<AssetRow[]>(
-      `SELECT
-          a.asset_id,
-          a.asset_name,
-          a.asset_type,
-          a.description,
-          a.estimated_value,
-          a.location,
-          a.acquisition_date,
-          a.created_at,
-          ao.ownership_percentage,
-          ao.ownership_type
-       FROM ASSET a
-       INNER JOIN ASSET_OWNERSHIP ao
-          ON a.asset_id = ao.asset_id
-       WHERE ao.user_id = ?
-       ORDER BY a.created_at DESC`,
-      [session.userId]
-    );
+    const { searchParams } = new URL(request.url);
+    const viewAll = session.role === "ADMIN" && searchParams.get("all") === "true";
 
-    return NextResponse.json({ assets });
+    const sql = viewAll
+      ? `SELECT
+            a.asset_id,
+            a.asset_name,
+            a.asset_type,
+            a.description,
+            a.estimated_value,
+            a.location,
+            a.acquisition_date,
+            a.created_at,
+            ao.ownership_percentage,
+            ao.ownership_type,
+            ao.user_id,
+            CONCAT(u.first_name, ' ', u.last_name) AS owner_name
+         FROM ASSET a
+         LEFT JOIN ASSET_OWNERSHIP ao ON a.asset_id = ao.asset_id
+         LEFT JOIN \`USER\` u ON u.user_id = ao.user_id
+         ORDER BY a.created_at DESC`
+      : `SELECT
+            a.asset_id,
+            a.asset_name,
+            a.asset_type,
+            a.description,
+            a.estimated_value,
+            a.location,
+            a.acquisition_date,
+            a.created_at,
+            ao.ownership_percentage,
+            ao.ownership_type
+         FROM ASSET a
+         INNER JOIN ASSET_OWNERSHIP ao
+            ON a.asset_id = ao.asset_id
+         WHERE ao.user_id = ?
+         ORDER BY a.created_at DESC`;
+
+    const values = viewAll ? [] : [session.userId];
+    const [assets] = await pool.execute<AssetRow[]>(sql, values);
+
+    const assetIds = assets.map((a) => a.asset_id);
+    let documents: { asset_id: number; document_reference: string }[] = [];
+    if (assetIds.length > 0) {
+      const placeholders = assetIds.map(() => "?").join(",");
+      const [docRows] = await pool.execute<RowDataPacket[]>(
+        `SELECT asset_id, document_reference FROM ASSET_DOCUMENT WHERE asset_id IN (${placeholders})`,
+        assetIds
+      );
+      documents = docRows as { asset_id: number; document_reference: string }[];
+    }
+
+    const result = assets.map((a) => ({
+      ...a,
+      documents: documents
+        .filter((d) => d.asset_id === a.asset_id)
+        .map((d) => d.document_reference),
+    }));
+
+    return NextResponse.json({ assets: result });
   } catch (error) {
     console.error("Fetch assets error:", error);
 
@@ -244,6 +283,14 @@ export async function POST(request: NextRequest) {
        VALUES (?, ?, ?, ?)`,
       [assetId, session.userId, percentage, ownerType]
     );
+
+    const documentRef = typeof body.document_reference === "string" ? body.document_reference.trim() : "";
+    if (documentRef) {
+      await connection.execute(
+        `INSERT INTO ASSET_DOCUMENT (asset_id, document_reference) VALUES (?, ?)`,
+        [assetId, documentRef]
+      );
+    }
 
     await connection.commit();
 
@@ -495,6 +542,15 @@ if (settlementRows.length > 0) {
         session.userId,
       ]
     );
+
+    const documentRef = typeof body.document_reference === "string" ? body.document_reference.trim() : "";
+    if (documentRef) {
+      await connection.execute(`DELETE FROM ASSET_DOCUMENT WHERE asset_id = ?`, [assetId]);
+      await connection.execute(
+        `INSERT INTO ASSET_DOCUMENT (asset_id, document_reference) VALUES (?, ?)`,
+        [assetId, documentRef]
+      );
+    }
 
     await connection.commit();
 

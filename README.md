@@ -40,15 +40,27 @@ cd app
 Copy-Item .env.example .env.local
 notepad .env.local
 ```
-Set DB credentials and `JWT_SECRET` to a random secret of at least 32 characters. Then:
+Set DB credentials, `JWT_SECRET` (at least 32 characters), `VECTOR_SERVICE_URL=http://127.0.0.1:8000`, and `VECTOR_API_TOKEN` (at least 32 characters, matching `vector_service/.env`). Then:
 ```powershell
 npm install
 npm run dev
 ```
 Open http://localhost:3000. Register, log in and create a draft. The will creation API inserts the will, first version, and current-version pointer in one transaction.
 
-## 3. Run vector service
-Follow `vector_service/README.md`. Every endpoint requires a shared bearer token (service-level authentication). The service does **not** map callers to app users or authorize access per `will_id`; use localhost only and fictional notes. Do not describe the token as per-user authorization.
+## 3. Run vector service (ChromaDB)
+```powershell
+cd vector_service
+Copy-Item .env.example .env
+# Set VECTOR_API_TOKEN to match app/.env.local
+.\.venv\Scripts\python.exe -m uvicorn app:app --host 127.0.0.1 --port 8000
+```
+Every endpoint requires a shared bearer token (service-level authentication). The service uses ChromaDB's built-in ONNX `all-MiniLM-L6-v2` embeddings and persists vectors in `vector_service/chroma_data`. The Next.js `/api/vector/search` route enforces MySQL authorization (will owner, linked beneficiary, appointed executor, or `ADMIN`) before returning any vector results.
+
+### Quick Start (Windows)
+You can also launch both the Vector Service and Next.js dev server together using:
+```powershell
+.\start.ps1
+```
 
 ## Technology choice
 See `TECHNOLOGY-JUSTIFICATION.md` for the rationale: MySQL is the authoritative store for structured records and referential integrity; ChromaDB supports semantic retrieval over text; Next.js provides the web UI and API layer. Vector results must not replace MySQL authorization checks.

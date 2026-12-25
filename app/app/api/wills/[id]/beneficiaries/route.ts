@@ -321,11 +321,23 @@ export async function POST(
       );
     }
 
+    let linkedUserId: number | null = null;
+    if (emails.length > 0) {
+      const placeholders = emails.map(() => "?").join(",");
+      const [matchedUsers] = await connection.execute<RowDataPacket[]>(
+        `SELECT user_id FROM USER_EMAIL WHERE email IN (${placeholders}) LIMIT 1`,
+        emails
+      );
+      if (matchedUsers.length > 0) {
+        linkedUserId = Number(matchedUsers[0].user_id);
+      }
+    }
+
     const [insertResult] = await connection.execute<ResultSetHeader>(
       `INSERT INTO beneficiary
-       (will_id, first_name, last_name, relationship)
-       VALUES (?, ?, ?, ?)`,
-      [id, firstName, lastName, relationship]
+       (will_id, first_name, last_name, relationship, user_id)
+       VALUES (?, ?, ?, ?, ?)`,
+      [id, firstName, lastName, relationship, linkedUserId]
     );
 
     const beneficiaryId = insertResult.insertId;
@@ -486,11 +498,23 @@ export async function PUT(
       );
     }
 
+    let linkedUserId: number | null = null;
+    if (emails.length > 0) {
+      const placeholders = emails.map(() => "?").join(",");
+      const [matchedUsers] = await connection.execute<RowDataPacket[]>(
+        `SELECT user_id FROM USER_EMAIL WHERE email IN (${placeholders}) LIMIT 1`,
+        emails
+      );
+      if (matchedUsers.length > 0) {
+        linkedUserId = Number(matchedUsers[0].user_id);
+      }
+    }
+
     await connection.execute(
       `UPDATE beneficiary
-       SET first_name = ?, last_name = ?, relationship = ?
+       SET first_name = ?, last_name = ?, relationship = ?, user_id = ?
        WHERE beneficiary_id = ? AND will_id = ?`,
-      [firstName, lastName, relationship, beneficiaryId, id]
+      [firstName, lastName, relationship, linkedUserId, beneficiaryId, id]
     );
 
     await connection.execute(

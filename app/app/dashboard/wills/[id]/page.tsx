@@ -1,8 +1,30 @@
-
 "use client";
 
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
+import Link from "next/link";
+import {
+  ArrowLeft,
+  Save,
+  ShieldCheck,
+  History,
+  GitCompare,
+  RotateCcw,
+  Users,
+  Gavel,
+  Landmark,
+  Plus,
+  Pencil,
+  Trash2,
+  CheckCircle2,
+  FileText,
+  Mail,
+  Phone,
+  Calendar,
+} from "lucide-react";
+import { AppShell, ShellUser } from "@/components/AppShell";
+import { StatusBadge } from "@/components/StatusBadge";
+import { AlertBanner } from "@/components/AlertBanner";
 
 type Will = {
   will_id: number;
@@ -61,16 +83,32 @@ type Allocation = {
   notes: string | null;
 };
 
+type Executor = {
+  executor_id: number;
+  will_id: number;
+  executor_name: string;
+  executor_role: string;
+  appointment_date: string | null;
+  status: string;
+  emails: string[];
+  phones: string[];
+};
+
+type ActiveTab = "document" | "beneficiaries" | "executors" | "allocations";
+
 export default function WillDetailsPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
 
+  const [currentUser, setCurrentUser] = useState<ShellUser | null>(null);
+  const [activeTab, setActiveTab] = useState<ActiveTab>("document");
+
   const [will, setWill] = useState<Will | null>(null);
   const [versions, setVersions] = useState<Version[]>([]);
   const [beneficiaries, setBeneficiaries] = useState<Beneficiary[]>([]);
-  // Asset allocation state
   const [assets, setAssets] = useState<Asset[]>([]);
   const [allocations, setAllocations] = useState<Allocation[]>([]);
+
   const [selectedAssetId, setSelectedAssetId] = useState("");
   const [selectedBeneficiaryId, setSelectedBeneficiaryId] = useState("");
   const [allocationPercentage, setAllocationPercentage] = useState("");
@@ -78,7 +116,9 @@ export default function WillDetailsPage() {
   const [allocationMessage, setAllocationMessage] = useState("");
   const [allocationError, setAllocationError] = useState(false);
   const [savingAllocation, setSavingAllocation] = useState(false);
-  const [editingAllocationId, setEditingAllocationId] = useState<number | null>(null);
+  const [editingAllocationId, setEditingAllocationId] = useState<number | null>(
+    null
+  );
 
   const [content, setContent] = useState("");
   const [changeNotes, setChangeNotes] = useState("");
@@ -103,29 +143,108 @@ export default function WillDetailsPage() {
   const [addingBeneficiary, setAddingBeneficiary] = useState(false);
   const [beneficiaryMessage, setBeneficiaryMessage] = useState("");
   const [beneficiaryError, setBeneficiaryError] = useState(false);
-  const [editingBeneficiaryId, setEditingBeneficiaryId] = useState<number | null>(null);
+  const [editingBeneficiaryId, setEditingBeneficiaryId] = useState<
+    number | null
+  >(null);
   const [editFirstName, setEditFirstName] = useState("");
   const [editLastName, setEditLastName] = useState("");
   const [editRelationship, setEditRelationship] = useState("");
   const [editEmails, setEditEmails] = useState("");
   const [editPhones, setEditPhones] = useState("");
   const [savingBeneficiary, setSavingBeneficiary] = useState(false);
-  const [deletingBeneficiaryId, setDeletingBeneficiaryId] = useState<number | null>(null);
+  const [deletingBeneficiaryId, setDeletingBeneficiaryId] = useState<
+    number | null
+  >(null);
 
+  // Executor state
+  const [executors, setExecutors] = useState<Executor[]>([]);
+  const [executorName, setExecutorName] = useState("");
+  const [executorRole, setExecutorRole] = useState("Executor");
+  const [executorEmail, setExecutorEmail] = useState("");
+  const [executorPhone, setExecutorPhone] = useState("");
+  const [appointmentDate, setAppointmentDate] = useState("");
+  const [addingExecutor, setAddingExecutor] = useState(false);
+  const [executorMessage, setExecutorMessage] = useState("");
+  const [executorError, setExecutorError] = useState(false);
 
+  async function loadExecutors() {
+    try {
+      const response = await fetch(`/api/wills/${params.id}/executors`);
+      const data = await response.json();
+      if (!response.ok)
+        throw new Error(data.error || "Could not load executors.");
+      setExecutors(data.executors ?? []);
+    } catch (error) {
+      setExecutorError(true);
+      setExecutorMessage(
+        error instanceof Error ? error.message : "Could not load executors."
+      );
+    }
+  }
+
+  async function handleAddExecutor(e: React.FormEvent) {
+    e.preventDefault();
+    setAddingExecutor(true);
+    setExecutorMessage("");
+    setExecutorError(false);
+    try {
+      const res = await fetch(`/api/wills/${params.id}/executors`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          executor_name: executorName,
+          executor_role: executorRole,
+          email: executorEmail,
+          phone: executorPhone,
+          appointment_date: appointmentDate || null,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to appoint executor.");
+      setExecutorMessage(
+        "Executor appointed successfully. They will see this will in their portal."
+      );
+      setExecutorName("");
+      setExecutorEmail("");
+      setExecutorPhone("");
+      setAppointmentDate("");
+      await loadExecutors();
+    } catch (err) {
+      setExecutorError(true);
+      setExecutorMessage(
+        err instanceof Error ? err.message : "Error appointing executor."
+      );
+    } finally {
+      setAddingExecutor(false);
+    }
+  }
+
+  async function handleDeleteExecutor(executorId: number) {
+    if (!window.confirm("Are you sure you want to remove this executor?"))
+      return;
+    try {
+      const res = await fetch(
+        `/api/wills/${params.id}/executors?executor_id=${executorId}`,
+        { method: "DELETE" }
+      );
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to remove executor.");
+      await loadExecutors();
+    } catch (err) {
+      setExecutorError(true);
+      setExecutorMessage(
+        err instanceof Error ? err.message : "Error removing executor."
+      );
+    }
+  }
 
   async function loadBeneficiaries() {
     try {
-      const response = await fetch(
-        `/api/wills/${params.id}/beneficiaries`
-      );
-
+      const response = await fetch(`/api/wills/${params.id}/beneficiaries`);
       const data = await response.json();
-
       if (!response.ok) {
         throw new Error(data.error || "Could not load beneficiaries.");
       }
-
       setBeneficiaries(data.beneficiaries ?? []);
       setBeneficiaryMessage("");
     } catch (error) {
@@ -139,74 +258,68 @@ export default function WillDetailsPage() {
   }
 
   async function loadAssets() {
-  try {
-    const response = await fetch("/api/assets");
-    const data = await response.json();
-
-    if (!response.ok) {
-      throw new Error(data.error || "Could not load assets.");
+    try {
+      const response = await fetch("/api/assets");
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || "Could not load assets.");
+      }
+      setAssets(data.assets ?? []);
+    } catch (error) {
+      setAllocationError(true);
+      setAllocationMessage(
+        error instanceof Error ? error.message : "Could not load assets."
+      );
     }
-
-    setAssets(data.assets ?? []);
-  } catch (error) {
-    setAllocationError(true);
-    setAllocationMessage(
-      error instanceof Error ? error.message : "Could not load assets."
-    );
   }
-}
 
-async function loadAllocations() {
-  try {
-    const response = await fetch(
-      `/api/wills/${params.id}/allocations`
-    );
-    const data = await response.json();
-
-    if (!response.ok) {
-      throw new Error(data.error || "Could not load allocations.");
+  async function loadAllocations() {
+    try {
+      const response = await fetch(`/api/wills/${params.id}/allocations`);
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || "Could not load allocations.");
+      }
+      setAllocations(data.allocations ?? []);
+    } catch (error) {
+      setAllocationError(true);
+      setAllocationMessage(
+        error instanceof Error ? error.message : "Could not load allocations."
+      );
     }
-
-    setAllocations(data.allocations ?? []);
-  } catch (error) {
-    setAllocationError(true);
-    setAllocationMessage(
-      error instanceof Error ? error.message : "Could not load allocations."
-    );
   }
-}
 
   async function loadWill() {
     try {
-      const response = await fetch(`/api/wills/${params.id}`);
-      const data = await response.json();
+      const [meRes, response] = await Promise.all([
+        fetch("/api/auth/me"),
+        fetch(`/api/wills/${params.id}`),
+      ]);
+      if (meRes.ok) {
+        const meData = await meRes.json();
+        setCurrentUser(meData.user ?? null);
+      }
 
+      const data = await response.json();
       if (!response.ok) {
         setMessage(data.error || "Could not load will details.");
         return;
       }
 
       const loadedVersions: Version[] = data.versions ?? [];
-
       setWill(data.will);
       setVersions(loadedVersions);
       setContent(data.content ?? "");
-
-      setSelectedVersionA(
-        loadedVersions[0]?.version_id.toString() ?? ""
-      );
-
-      setSelectedVersionB(
-        loadedVersions[1]?.version_id.toString() ?? ""
-      );
-
+      setSelectedVersionA(loadedVersions[0]?.version_id.toString() ?? "");
+      setSelectedVersionB(loadedVersions[1]?.version_id.toString() ?? "");
       setMessage("");
 
       await Promise.all([
-      loadBeneficiaries(),
-      loadAssets(),
-      loadAllocations()
-]);
+        loadBeneficiaries(),
+        loadExecutors(),
+        loadAssets(),
+        loadAllocations(),
+      ]);
     } catch {
       setMessage("Could not connect to the server.");
     }
@@ -221,37 +334,25 @@ async function loadAllocations() {
 
   function formatDate(value: string | null) {
     if (!value) return "Not available";
-
     const date = new Date(value);
-
     if (Number.isNaN(date.getTime())) return "Not available";
-
     return date.toLocaleString();
   }
 
-  async function saveVersion(
-    versionContent: string,
-    notes: string
-  ) {
+  async function saveVersion(versionContent: string, notes: string) {
     const response = await fetch(`/api/wills/${params.id}`, {
       method: "PUT",
-      headers: {
-        "Content-Type": "application/json"
-      },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         content: versionContent,
-        changeNotes: notes
-      })
+        changeNotes: notes,
+      }),
     });
-
     const data = await response.json();
-
     if (!response.ok) {
       throw new Error(data.error || "Could not save changes.");
     }
-
     await loadWill();
-
     return data;
   }
 
@@ -271,7 +372,6 @@ async function loadAllocations() {
         content,
         changeNotes.trim() || "Updated draft"
       );
-
       setChangeNotes("");
       setSaveMessage(
         `Changes saved successfully as Version ${data.version_number}.`
@@ -279,25 +379,21 @@ async function loadAllocations() {
     } catch (error) {
       setSaveError(true);
       setSaveMessage(
-        error instanceof Error
-          ? error.message
-          : "Could not save changes."
+        error instanceof Error ? error.message : "Could not save changes."
       );
     } finally {
       setSaving(false);
     }
   }
 
-  // Finalize the current draft will
   async function handleFinalize() {
     if (!will || will.status !== "DRAFT") return;
 
     const confirmed = window.confirm(
       "Are you sure you want to finalize this will?\n\n" +
-      "After finalization, you will no longer be able to edit " +
-      "the will or add, edit, or delete beneficiaries."
+        "After finalization, you will no longer be able to edit " +
+        "the will or add, edit, or delete beneficiaries."
     );
-
     if (!confirmed) return;
 
     setFinalizing(true);
@@ -305,33 +401,23 @@ async function loadAllocations() {
     setFinalizeError(false);
 
     try {
-      const response = await fetch(
-        `/api/wills/${params.id}/finalize`,
-        {
-          method: "POST"
-        }
-      );
-
+      const response = await fetch(`/api/wills/${params.id}/finalize`, {
+        method: "POST",
+      });
       const data = await response.json();
-
       if (!response.ok) {
-        throw new Error(
-          data.message || "Could not finalize this will."
-        );
+        throw new Error(data.message || "Could not finalize this will.");
       }
 
       await loadWill();
-
       setFinalizeError(false);
       setFinalizeMessage(
-        "Will finalized successfully. Editing is now disabled."
+        "Will finalized successfully via sp_finalize_will. Editing is now locked."
       );
     } catch (error) {
       setFinalizeError(true);
       setFinalizeMessage(
-        error instanceof Error
-          ? error.message
-          : "Could not finalize this will."
+        error instanceof Error ? error.message : "Could not finalize this will."
       );
     } finally {
       setFinalizing(false);
@@ -343,18 +429,15 @@ async function loadAllocations() {
 
     if (!version.content?.trim()) {
       setSaveError(true);
-      setSaveMessage(
-        "This version has no saved content to restore."
-      );
+      setSaveMessage("This version has no saved content to restore.");
       return;
     }
 
     const confirmed = window.confirm(
       `Restore Version ${version.version_number}?\n\n` +
-      "This will create a new version using its content. " +
-      "Your existing versions will be preserved."
+        "This will create a new version using its content. " +
+        "Your existing versions will be preserved."
     );
-
     if (!confirmed) return;
 
     setSaving(true);
@@ -366,10 +449,8 @@ async function loadAllocations() {
         version.content,
         `Restored from Version ${version.version_number}`
       );
-
       setSaveMessage(
-        `Version ${version.version_number} restored successfully. ` +
-        `A new Version ${data.version_number} was created.`
+        `Version ${version.version_number} restored. Created Version ${data.version_number}.`
       );
     } catch (error) {
       setSaveError(true);
@@ -387,7 +468,6 @@ async function loadAllocations() {
     event: React.FormEvent<HTMLFormElement>
   ) {
     event.preventDefault();
-
     setAddingBeneficiary(true);
     setBeneficiaryMessage("");
     setBeneficiaryError(false);
@@ -396,36 +476,26 @@ async function loadAllocations() {
       .split(",")
       .map((item) => item.trim())
       .filter(Boolean);
-
     const phoneList = phones
       .split(",")
       .map((item) => item.trim())
       .filter(Boolean);
 
     try {
-      const response = await fetch(
-        `/api/wills/${params.id}/beneficiaries`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json"
-          },
-          body: JSON.stringify({
-            first_name: firstName,
-            last_name: lastName,
-            relationship,
-            emails: emailList,
-            phones: phoneList
-          })
-        }
-      );
-
+      const response = await fetch(`/api/wills/${params.id}/beneficiaries`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          first_name: firstName,
+          last_name: lastName,
+          relationship,
+          emails: emailList,
+          phones: phoneList,
+        }),
+      });
       const data = await response.json();
-
       if (!response.ok) {
-        throw new Error(
-          data.error || "Could not add beneficiary."
-        );
+        throw new Error(data.error || "Could not add beneficiary.");
       }
 
       setFirstName("");
@@ -433,19 +503,13 @@ async function loadAllocations() {
       setRelationship("");
       setEmails("");
       setPhones("");
-
       await loadBeneficiaries();
-
       setBeneficiaryError(false);
-      setBeneficiaryMessage(
-        "Beneficiary added successfully."
-      );
+      setBeneficiaryMessage("Beneficiary added successfully.");
     } catch (error) {
       setBeneficiaryError(true);
       setBeneficiaryMessage(
-        error instanceof Error
-          ? error.message
-          : "Could not add beneficiary."
+        error instanceof Error ? error.message : "Could not add beneficiary."
       );
     } finally {
       setAddingBeneficiary(false);
@@ -491,13 +555,19 @@ async function loadAllocations() {
           first_name: editFirstName,
           last_name: editLastName,
           relationship: editRelationship,
-          emails: editEmails.split(",").map((item) => item.trim()).filter(Boolean),
-          phones: editPhones.split(",").map((item) => item.trim()).filter(Boolean)
-        })
+          emails: editEmails
+            .split(",")
+            .map((item) => item.trim())
+            .filter(Boolean),
+          phones: editPhones
+            .split(",")
+            .map((item) => item.trim())
+            .filter(Boolean),
+        }),
       });
-
       const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Could not update beneficiary.");
+      if (!response.ok)
+        throw new Error(data.error || "Could not update beneficiary.");
 
       cancelEditingBeneficiary();
       await loadBeneficiaries();
@@ -506,7 +576,9 @@ async function loadAllocations() {
     } catch (error) {
       setBeneficiaryError(true);
       setBeneficiaryMessage(
-        error instanceof Error ? error.message : "Could not update beneficiary."
+        error instanceof Error
+          ? error.message
+          : "Could not update beneficiary."
       );
     } finally {
       setSavingBeneficiary(false);
@@ -527,10 +599,11 @@ async function loadAllocations() {
       const response = await fetch(`/api/wills/${params.id}/beneficiaries`, {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ beneficiary_id: beneficiary.beneficiary_id })
+        body: JSON.stringify({ beneficiary_id: beneficiary.beneficiary_id }),
       });
       const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Could not delete beneficiary.");
+      if (!response.ok)
+        throw new Error(data.error || "Could not delete beneficiary.");
 
       if (editingBeneficiaryId === beneficiary.beneficiary_id) {
         cancelEditingBeneficiary();
@@ -541,53 +614,56 @@ async function loadAllocations() {
     } catch (error) {
       setBeneficiaryError(true);
       setBeneficiaryMessage(
-        error instanceof Error ? error.message : "Could not delete beneficiary."
+        error instanceof Error
+          ? error.message
+          : "Could not delete beneficiary."
       );
     } finally {
       setDeletingBeneficiaryId(null);
     }
   }
-  const selectedAsset = assets.find(
-  (asset) => String(asset.asset_id) === selectedAssetId
-);
 
-const allocatedForSelectedAsset = allocations
-  .filter(
-    (allocation) =>
-      String(allocation.asset_id) === selectedAssetId &&
-      allocation.settlement_id !== editingAllocationId
-  )
-  .reduce(
-    (total, allocation) => total + Number(allocation.share_percentage),
-    0
+  const selectedAsset = assets.find(
+    (asset) => String(asset.asset_id) === selectedAssetId
   );
 
-const remainingOwnership = selectedAsset
-  ? Number(selectedAsset.ownership_percentage) - allocatedForSelectedAsset
-  : 0;
+  const allocatedForSelectedAsset = allocations
+    .filter(
+      (allocation) =>
+        String(allocation.asset_id) === selectedAssetId &&
+        allocation.settlement_id !== editingAllocationId
+    )
+    .reduce(
+      (total, allocation) => total + Number(allocation.share_percentage),
+      0
+    );
 
-const estimatedAllocationAmount =
-  selectedAsset && Number(allocationPercentage) > 0
-    ? (Number(selectedAsset.estimated_value) *
-        Number(allocationPercentage)) /
-      100
+  const remainingOwnership = selectedAsset
+    ? Number(selectedAsset.ownership_percentage) - allocatedForSelectedAsset
     : 0;
 
-async function handleSaveAllocation() {
-  if (!selectedAssetId || !selectedBeneficiaryId || !allocationPercentage) {
-    setAllocationError(true);
-    setAllocationMessage("Please select an asset, beneficiary, and percentage.");
-    return;
-  }
+  const estimatedAllocationAmount =
+    selectedAsset && Number(allocationPercentage) > 0
+      ? (Number(selectedAsset.estimated_value) *
+          Number(allocationPercentage)) /
+        100
+      : 0;
 
-  setSavingAllocation(true);
-  setAllocationError(false);
-  setAllocationMessage("");
+  async function handleSaveAllocation() {
+    if (!selectedAssetId || !selectedBeneficiaryId || !allocationPercentage) {
+      setAllocationError(true);
+      setAllocationMessage(
+        "Please select an asset, beneficiary, and percentage."
+      );
+      return;
+    }
 
-  try {
-    const response = await fetch(
-      `/api/wills/${params.id}/allocations`,
-      {
+    setSavingAllocation(true);
+    setAllocationError(false);
+    setAllocationMessage("");
+
+    try {
+      const response = await fetch(`/api/wills/${params.id}/allocations`, {
         method: editingAllocationId ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -599,906 +675,1058 @@ async function handleSaveAllocation() {
           share_percentage: Number(allocationPercentage),
           notes: allocationNotes,
         }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || "Could not save allocation.");
       }
-    );
 
-    const data = await response.json();
-
-    if (!response.ok) {
-      throw new Error(data.error || "Could not save allocation.");
+      setAllocationMessage(data.message || "Allocation saved successfully.");
+      setAllocationError(false);
+      setEditingAllocationId(null);
+      setSelectedBeneficiaryId("");
+      setAllocationPercentage("");
+      setAllocationNotes("");
+      await loadAllocations();
+    } catch (error) {
+      setAllocationError(true);
+      setAllocationMessage(
+        error instanceof Error ? error.message : "Could not save allocation."
+      );
+    } finally {
+      setSavingAllocation(false);
     }
+  }
 
-    setAllocationMessage(data.message || "Allocation saved successfully.");
+  function handleEditAllocation(allocation: Allocation) {
+    setEditingAllocationId(allocation.settlement_id);
+    setSelectedAssetId(String(allocation.asset_id));
+    setSelectedBeneficiaryId(String(allocation.beneficiary_id));
+    setAllocationPercentage(String(allocation.share_percentage));
+    setAllocationNotes(allocation.notes ?? "");
+    setAllocationMessage("");
     setAllocationError(false);
+  }
 
+  function handleCancelAllocationEdit() {
     setEditingAllocationId(null);
     setSelectedBeneficiaryId("");
     setAllocationPercentage("");
     setAllocationNotes("");
-
-    await loadAllocations();
-  } catch (error) {
-    setAllocationError(true);
-    setAllocationMessage(
-      error instanceof Error ? error.message : "Could not save allocation."
-    );
-  } finally {
-    setSavingAllocation(false);
-  }
-}
-
-function handleEditAllocation(allocation: Allocation) {
-  setEditingAllocationId(allocation.settlement_id);
-  setSelectedAssetId(String(allocation.asset_id));
-  setSelectedBeneficiaryId(String(allocation.beneficiary_id));
-  setAllocationPercentage(String(allocation.share_percentage));
-  setAllocationNotes(allocation.notes ?? "");
-  setAllocationMessage("");
-  setAllocationError(false);
-}
-
-function handleCancelAllocationEdit() {
-  setEditingAllocationId(null);
-  setSelectedBeneficiaryId("");
-  setAllocationPercentage("");
-  setAllocationNotes("");
-  setAllocationMessage("");
-  setAllocationError(false);
-}
-
-async function handleDeleteAllocation(settlementId: number) {
-  if (!window.confirm("Are you sure you want to delete this allocation?")) {
-    return;
-  }
-
-  try {
-    const response = await fetch(
-      `/api/wills/${params.id}/allocations?settlement_id=${settlementId}`,
-      { method: "DELETE" }
-    );
-
-    const data = await response.json();
-
-    if (!response.ok) {
-      throw new Error(data.error || "Could not delete allocation.");
-    }
-
-    setAllocationMessage(data.message || "Allocation deleted successfully.");
+    setAllocationMessage("");
     setAllocationError(false);
+  }
 
-    if (editingAllocationId === settlementId) {
-      handleCancelAllocationEdit();
+  async function handleDeleteAllocation(settlementId: number) {
+    if (!window.confirm("Are you sure you want to delete this allocation?")) {
+      return;
     }
 
-    await loadAllocations();
-  } catch (error) {
-    setAllocationError(true);
-    setAllocationMessage(
-      error instanceof Error ? error.message : "Could not delete allocation."
-    );
+    try {
+      const response = await fetch(
+        `/api/wills/${params.id}/allocations?settlement_id=${settlementId}`,
+        { method: "DELETE" }
+      );
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || "Could not delete allocation.");
+      }
+
+      setAllocationMessage(data.message || "Allocation deleted successfully.");
+      setAllocationError(false);
+      if (editingAllocationId === settlementId) {
+        handleCancelAllocationEdit();
+      }
+      await loadAllocations();
+    } catch (error) {
+      setAllocationError(true);
+      setAllocationMessage(
+        error instanceof Error ? error.message : "Could not delete allocation."
+      );
+    }
   }
-}
+
   const versionA = versions.find(
     (version) => version.version_id.toString() === selectedVersionA
   );
-
   const versionB = versions.find(
     (version) => version.version_id.toString() === selectedVersionB
   );
-
   const currentVersion = versions.find(
     (version) => version.version_id === will?.current_version_id
   );
 
   if (message) {
     return (
-      <main>
-        <h1>Will Details</h1>
-        <div className="card">
-          <p>{message}</p>
-          <button onClick={() => router.push("/dashboard")}>
+      <AppShell
+        user={currentUser}
+        title="Will Workspace"
+        actions={
+          <button
+            type="button"
+            onClick={() => router.push("/dashboard")}
+            className="btn-secondary"
+          >
+            <ArrowLeft className="h-4 w-4" />
             Back to Dashboard
           </button>
+        }
+      >
+        <div className="surface-card p-8 text-center">
+          <p className="text-sm text-slate-600">{message}</p>
         </div>
-      </main>
+      </AppShell>
     );
   }
 
   if (!will) {
-    return <main><p>Loading...</p></main>;
+    return (
+      <AppShell user={currentUser} title="Will Workspace">
+        <div className="surface-card p-8 text-center text-sm text-slate-500">
+          Loading...
+        </div>
+      </AppShell>
+    );
   }
 
   const canEdit = will.status === "DRAFT";
 
   return (
-    <main>
-      <button
-        type="button"
-        onClick={() => router.push("/dashboard")}
-      >
-        ← Back to Dashboard
-      </button>
-
-      <h1>{will.will_title}</h1>
-
-      {/* Will Information */}
-      <div className="card">
-        <h2>Will Information</h2>
-
-        <p><strong>Will ID:</strong> {will.will_id}</p>
-        <p><strong>Title:</strong> {will.will_title}</p>
-        <p><strong>Status:</strong> {will.status}</p>
-        <p><strong>Created:</strong> {formatDate(will.created_at)}</p>
-        <p>
-          <strong>Current Version ID:</strong>{" "}
-          {will.current_version_id ?? "Not available"}
-        </p>
-
-        {will.status === "FINALIZED" && (
-          <p>
-            <strong>Finalized On:</strong>{" "}
-            {formatDate(currentVersion?.finalized_at ?? null)}
-          </p>
-        )}
-
-        {canEdit && (
-          <div style={{ marginTop: "20px" }}>
-            <p>
-              Review your will and beneficiaries before finalizing.
-              Finalization will lock this will against further changes.
-            </p>
-
+    <AppShell
+      user={currentUser}
+      title={will.will_title}
+      subtitle={`Will #${will.will_id} • Created ${formatDate(will.created_at)}`}
+      actions={
+        <>
+          <Link href="/dashboard" className="btn-secondary">
+            <ArrowLeft className="h-4 w-4" />
+            <span className="hidden sm:inline">Dashboard</span>
+          </Link>
+          {canEdit && (
             <button
               type="button"
               onClick={handleFinalize}
-              disabled={finalizing || saving || savingBeneficiary || addingBeneficiary}
-              style={{
-                backgroundColor: "#15803d",
-                color: "white",
-                padding: "10px 18px",
-                border: "none",
-                borderRadius: "6px",
-                cursor: finalizing ? "not-allowed" : "pointer"
-              }}
+              disabled={
+                finalizing ||
+                saving ||
+                savingBeneficiary ||
+                addingBeneficiary
+              }
+              className="btn-teal"
             >
+              <ShieldCheck className="h-4 w-4" />
               {finalizing ? "Finalizing..." : "Finalize Will"}
             </button>
-          </div>
-        )}
-
+          )}
+        </>
+      }
+    >
+      <div className="space-y-6">
         {finalizeMessage && (
-          <p
-            role="status"
-            style={{
-              marginTop: "12px",
-              color: finalizeError ? "red" : "green"
-            }}
-          >
-            {finalizeMessage}
-          </p>
+          <AlertBanner
+            type={finalizeError ? "error" : "success"}
+            message={finalizeMessage}
+            onDismiss={() => setFinalizeMessage("")}
+          />
         )}
 
-        {!canEdit && (
-          <p style={{ marginTop: "12px", color: "green" }}>
-            This will has been finalized. Editing and beneficiary
-            modifications are disabled.
-          </p>
-        )}
-      </div>
-
-      {/* Will Content */}
-      <div className="card">
-        <h2>Will Content</h2>
-
-        {canEdit ? (
-          <>
-            <p>
-              Edit your will below. Every save creates a new version
-              and preserves your previous versions.
-            </p>
-
-            <label htmlFor="will-content">
-              Will Content
-            </label>
-
-            <textarea
-              id="will-content"
-              value={content}
-              onChange={(e) => setContent(e.target.value)}
-              rows={12}
-              placeholder="Write the contents of your will here..."
-              style={{
-                width: "100%",
-                padding: "12px",
-                marginTop: "8px",
-                marginBottom: "16px",
-                border: "1px solid #ccc",
-                borderRadius: "6px",
-                fontSize: "15px",
-                resize: "vertical"
-              }}
-            />
-
-            <label htmlFor="change-notes">
-              Change Notes
-            </label>
-
-            <input
-              id="change-notes"
-              type="text"
-              value={changeNotes}
-              onChange={(e) => setChangeNotes(e.target.value)}
-              maxLength={500}
-              placeholder="Describe what you changed (optional)"
-              style={{
-                display: "block",
-                width: "100%",
-                padding: "10px",
-                marginTop: "8px",
-                marginBottom: "16px",
-                border: "1px solid #ccc",
-                borderRadius: "6px"
-              }}
-            />
-
-            <button
-              type="button"
-              onClick={handleSave}
-              disabled={saving}
-            >
-              {saving ? "Saving..." : "Save Changes"}
-            </button>
-          </>
-        ) : (
-          <>
-            <p>
-              This will is currently {will.status}.
-              Editing is unavailable.
-            </p>
-
-            <pre
-              style={{
-                whiteSpace: "pre-wrap",
-                overflowWrap: "anywhere"
-              }}
-            >
-              {content || "No content available for this version."}
-            </pre>
-          </>
-        )}
-
-        {saveMessage && (
-          <p
-            style={{
-              marginTop: "12px",
-              color: saveError ? "red" : "green"
-            }}
-          >
-            {saveMessage}
-          </p>
-        )}
-      </div>
-
-      {/* Beneficiary Management */}
-      <div className="card">
-        <h2>Beneficiary Management</h2>
-
-        <p>
-          Manage the people who will receive assets or benefits
-          under this will.
-        </p>
-
-        <h3>Beneficiary List</h3>
-
-        {beneficiaryMessage && (
-          <p
-            style={{
-              color: beneficiaryError ? "red" : "green"
-            }}
-          >
-            {beneficiaryMessage}
-          </p>
-        )}
-
-        {beneficiaries.length === 0 ? (
-          <p>No beneficiaries added yet.</p>
-        ) : (
+        {/* Executive Metadata Bar */}
+        <div className="surface-card grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-4">
           <div>
-            {beneficiaries.map((beneficiary) => (
-              <div
-                key={beneficiary.beneficiary_id}
-                style={{
-                  border: "1px solid #ccc",
-                  borderRadius: "8px",
-                  padding: "16px",
-                  marginBottom: "14px"
-                }}
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+              Document Status
+            </p>
+            <div className="mt-1.5">
+              <StatusBadge status={will.status} />
+            </div>
+          </div>
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+              Current Version
+            </p>
+            <p className="mt-1.5 text-sm font-semibold text-slate-900 tabular-nums">
+              {currentVersion
+                ? `Version ${currentVersion.version_number} (ID #${will.current_version_id})`
+                : "Not set"}
+            </p>
+          </div>
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+              Beneficiaries / Executors
+            </p>
+            <p className="mt-1.5 text-sm font-semibold text-slate-900 tabular-nums">
+              {beneficiaries.length} Beneficiaries • {executors.length} Executors
+            </p>
+          </div>
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+              Finalized On
+            </p>
+            <p className="mt-1.5 text-sm text-slate-700">
+              {will.status === "FINALIZED"
+                ? formatDate(currentVersion?.finalized_at ?? null)
+                : "Draft — editable"}
+            </p>
+          </div>
+        </div>
+
+        {/* Workspace Tabs */}
+        <div className="flex flex-wrap gap-1 border-b border-slate-200">
+          {[
+            {
+              id: "document" as const,
+              label: `Document & Versions (${versions.length})`,
+              icon: FileText,
+            },
+            {
+              id: "beneficiaries" as const,
+              label: `Beneficiaries (${beneficiaries.length})`,
+              icon: Users,
+            },
+            {
+              id: "executors" as const,
+              label: `Executors (${executors.length})`,
+              icon: Gavel,
+            },
+            {
+              id: "allocations" as const,
+              label: `Asset Allocations (${allocations.length})`,
+              icon: Landmark,
+            },
+          ].map((tab) => {
+            const Icon = tab.icon;
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`inline-flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-medium transition-colors ${
+                  active
+                    ? "border-teal-600 text-navy-900"
+                    : "border-transparent text-slate-500 hover:text-slate-800"
+                }`}
               >
-                <h3>
-                  {beneficiary.first_name} {beneficiary.last_name}
-                </h3>
+                <Icon
+                  className={`h-4 w-4 ${
+                    active ? "text-teal-600" : "text-slate-400"
+                  }`}
+                />
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
 
-                <p>
-                  <strong>Beneficiary ID:</strong>{" "}
-                  {beneficiary.beneficiary_id}
-                </p>
+        {/* TAB 1: DOCUMENT & VERSIONS */}
+        {activeTab === "document" && (
+          <div className="space-y-6">
+            {/* Document Editor */}
+            <section className="surface-card p-6">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-semibold text-slate-900">
+                    Will Clauses & Testamentary Content
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    {canEdit
+                      ? "Saving creates a new version and indexes the clauses into ChromaDB."
+                      : "This will is finalized and locked against further edits."}
+                  </p>
+                </div>
+                <StatusBadge status={will.status} />
+              </div>
 
-                <p>
-                  <strong>Relationship:</strong>{" "}
-                  {beneficiary.relationship}
-                </p>
+              {saveMessage && (
+                <div className="mt-4">
+                  <AlertBanner
+                    type={saveError ? "error" : "success"}
+                    message={saveMessage}
+                    onDismiss={() => setSaveMessage("")}
+                  />
+                </div>
+              )}
 
-                <p>
-                  <strong>Email addresses:</strong>
-                </p>
-
-                {beneficiary.emails.length > 0 ? (
-                  <ul>
-                    {beneficiary.emails.map((email) => (
-                      <li key={email}>{email}</li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p>No email addresses added.</p>
-                )}
-
-                <p>
-                  <strong>Phone numbers:</strong>
-                </p>
-
-                {beneficiary.phones.length > 0 ? (
-                  <ul>
-                    {beneficiary.phones.map((phone) => (
-                      <li key={phone}>{phone}</li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p>No phone numbers added.</p>
-                )}
-
-                <p>
-                  <strong>Added:</strong>{" "}
-                  {formatDate(beneficiary.created_at)}
-                </p>
+              <div className="mt-4 space-y-4">
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium text-slate-700">
+                    Will Content
+                  </label>
+                  <textarea
+                    value={content}
+                    onChange={(e) => setContent(e.target.value)}
+                    disabled={!canEdit}
+                    rows={10}
+                    placeholder="Enter the clauses, wishes, and instructions of this will..."
+                    className="input-field font-sans leading-relaxed"
+                  />
+                </div>
 
                 {canEdit && (
-                  <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+                    <div className="flex-1">
+                      <label className="mb-1.5 block text-xs font-medium text-slate-700">
+                        Revision Notes
+                      </label>
+                      <input
+                        value={changeNotes}
+                        onChange={(e) => setChangeNotes(e.target.value)}
+                        placeholder="e.g. Updated property distribution clause"
+                        className="input-field"
+                      />
+                    </div>
                     <button
                       type="button"
-                      onClick={() => startEditingBeneficiary(beneficiary)}
-                      disabled={savingBeneficiary || deletingBeneficiaryId !== null}
+                      onClick={handleSave}
+                      disabled={saving}
+                      className="btn-primary shrink-0"
                     >
-                      Edit
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteBeneficiary(beneficiary)}
-                      disabled={deletingBeneficiaryId !== null || savingBeneficiary}
-                      style={{ backgroundColor: "#b91c1c", color: "white" }}
-                    >
-                      {deletingBeneficiaryId === beneficiary.beneficiary_id ? "Deleting..." : "Delete"}
+                      <Save className="h-4 w-4" />
+                      {saving ? "Saving Version..." : "Save New Version"}
                     </button>
                   </div>
                 )}
-
-                {editingBeneficiaryId === beneficiary.beneficiary_id && (
-                  <form onSubmit={handleUpdateBeneficiary} style={{ marginTop: "16px" }}>
-                    <h4>Edit Beneficiary</h4>
-                    <label htmlFor={`edit-first-${beneficiary.beneficiary_id}`}>First Name</label>
-                    <input id={`edit-first-${beneficiary.beneficiary_id}`} value={editFirstName} onChange={(e) => setEditFirstName(e.target.value)} maxLength={80} required style={{ display: "block", width: "100%", padding: "10px", margin: "8px 0 14px", border: "1px solid #ccc", borderRadius: "6px" }} />
-
-                    <label htmlFor={`edit-last-${beneficiary.beneficiary_id}`}>Last Name</label>
-                    <input id={`edit-last-${beneficiary.beneficiary_id}`} value={editLastName} onChange={(e) => setEditLastName(e.target.value)} maxLength={80} required style={{ display: "block", width: "100%", padding: "10px", margin: "8px 0 14px", border: "1px solid #ccc", borderRadius: "6px" }} />
-
-                    <label htmlFor={`edit-relationship-${beneficiary.beneficiary_id}`}>Relationship</label>
-                    <input id={`edit-relationship-${beneficiary.beneficiary_id}`} value={editRelationship} onChange={(e) => setEditRelationship(e.target.value)} maxLength={60} required style={{ display: "block", width: "100%", padding: "10px", margin: "8px 0 14px", border: "1px solid #ccc", borderRadius: "6px" }} />
-
-                    <label htmlFor={`edit-emails-${beneficiary.beneficiary_id}`}>Email Addresses (comma-separated)</label>
-                    <input id={`edit-emails-${beneficiary.beneficiary_id}`} value={editEmails} onChange={(e) => setEditEmails(e.target.value)} placeholder="email@example.com, another@example.com" style={{ display: "block", width: "100%", padding: "10px", margin: "8px 0 14px", border: "1px solid #ccc", borderRadius: "6px" }} />
-
-                    <label htmlFor={`edit-phones-${beneficiary.beneficiary_id}`}>Phone Numbers (comma-separated)</label>
-                    <input id={`edit-phones-${beneficiary.beneficiary_id}`} value={editPhones} onChange={(e) => setEditPhones(e.target.value)} placeholder="9876543210, 9876543211" style={{ display: "block", width: "100%", padding: "10px", margin: "8px 0 14px", border: "1px solid #ccc", borderRadius: "6px" }} />
-
-                    <button type="submit" disabled={savingBeneficiary}>
-                      {savingBeneficiary ? "Saving..." : "Save Changes"}
-                    </button>
-                    <button type="button" onClick={cancelEditingBeneficiary} disabled={savingBeneficiary} style={{ marginLeft: "8px" }}>
-                      Cancel
-                    </button>
-                  </form>
-                )}
               </div>
-            ))}
+            </section>
+
+            {/* Version Comparison */}
+            {versions.length >= 2 && (
+              <section className="surface-card p-6">
+                <div className="flex items-center gap-2">
+                  <GitCompare className="h-4 w-4 text-teal-700" />
+                  <h2 className="text-base font-semibold text-slate-900">
+                    Compare Versions
+                  </h2>
+                </div>
+
+                <div className="mt-4 grid gap-4 md:grid-cols-2">
+                  <div>
+                    <label className="mb-1.5 block text-xs font-medium text-slate-700">
+                      Version A
+                    </label>
+                    <select
+                      value={selectedVersionA}
+                      onChange={(e) => setSelectedVersionA(e.target.value)}
+                      className="input-field"
+                    >
+                      {versions.map((v) => (
+                        <option key={v.version_id} value={v.version_id}>
+                          Version {v.version_number} ({v.version_status})
+                        </option>
+                      ))}
+                    </select>
+                    {versionA && (
+                      <pre className="mt-3 max-h-64 overflow-auto whitespace-pre-wrap rounded-lg border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-700">
+                        {versionA.content || "No content available."}
+                      </pre>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="mb-1.5 block text-xs font-medium text-slate-700">
+                      Version B
+                    </label>
+                    <select
+                      value={selectedVersionB}
+                      onChange={(e) => setSelectedVersionB(e.target.value)}
+                      className="input-field"
+                    >
+                      {versions.map((v) => (
+                        <option key={v.version_id} value={v.version_id}>
+                          Version {v.version_number} ({v.version_status})
+                        </option>
+                      ))}
+                    </select>
+                    {versionB && (
+                      <pre className="mt-3 max-h-64 overflow-auto whitespace-pre-wrap rounded-lg border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-700">
+                        {versionB.content || "No content available."}
+                      </pre>
+                    )}
+                  </div>
+                </div>
+              </section>
+            )}
+
+            {/* Version History */}
+            <section className="surface-card overflow-hidden">
+              <div className="flex items-center gap-2 border-b border-slate-200 px-6 py-4">
+                <History className="h-4 w-4 text-navy-900" />
+                <h2 className="text-base font-semibold text-slate-900">
+                  Version History ({versions.length})
+                </h2>
+              </div>
+
+              <div className="divide-y divide-slate-100">
+                {versions.map((version) => (
+                  <div key={version.version_id} className="p-6">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <span className="text-sm font-semibold text-slate-900">
+                          Version {version.version_number}
+                        </span>
+                        <StatusBadge status={version.version_status} />
+                        {version.version_id === will.current_version_id && (
+                          <span className="rounded-full bg-navy-900 px-2.5 py-0.5 text-[11px] font-medium text-white">
+                            Current
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-xs text-slate-500">
+                        {formatDate(version.created_at)}
+                      </span>
+                    </div>
+
+                    {version.change_notes && (
+                      <p className="mt-2 text-xs text-slate-600">
+                        <strong>Notes:</strong> {version.change_notes}
+                      </p>
+                    )}
+
+                    <details className="mt-3">
+                      <summary className="cursor-pointer text-xs font-medium text-teal-700 hover:text-teal-800">
+                        View version content
+                      </summary>
+                      <pre className="mt-2 whitespace-pre-wrap rounded-lg border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-700">
+                        {version.content || "No content saved in this version."}
+                      </pre>
+                    </details>
+
+                    {canEdit &&
+                      version.version_id !== will.current_version_id && (
+                        <button
+                          type="button"
+                          onClick={() => handleRestore(version)}
+                          disabled={saving || !version.content?.trim()}
+                          className="btn-secondary mt-3 py-1.5 text-xs"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" />
+                          Restore This Version
+                        </button>
+                      )}
+                  </div>
+                ))}
+              </div>
+            </section>
           </div>
         )}
 
-        <hr />
+        {/* TAB 2: BENEFICIARIES */}
+        {activeTab === "beneficiaries" && (
+          <div className="space-y-6">
+            {beneficiaryMessage && (
+              <AlertBanner
+                type={beneficiaryError ? "error" : "success"}
+                message={beneficiaryMessage}
+                onDismiss={() => setBeneficiaryMessage("")}
+              />
+            )}
 
-        <h3>Add New Beneficiary</h3>
+            {canEdit && (
+              <section className="surface-card p-6">
+                <h2 className="text-base font-semibold text-slate-900">
+                  Add Beneficiary
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  If the email matches a registered account, they will
+                  automatically see this will in their portal.
+                </p>
 
-        {canEdit ? (
-          <form onSubmit={handleAddBeneficiary}>
-            <label htmlFor="beneficiary-first-name">
-              First Name
-            </label>
+                <form
+                  onSubmit={handleAddBeneficiary}
+                  className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
+                >
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-slate-700">
+                      First Name *
+                    </label>
+                    <input
+                      required
+                      value={firstName}
+                      onChange={(e) => setFirstName(e.target.value)}
+                      placeholder="Kavita"
+                      className="input-field"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-slate-700">
+                      Last Name *
+                    </label>
+                    <input
+                      required
+                      value={lastName}
+                      onChange={(e) => setLastName(e.target.value)}
+                      placeholder="Mehta"
+                      className="input-field"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-slate-700">
+                      Relationship *
+                    </label>
+                    <input
+                      required
+                      value={relationship}
+                      onChange={(e) => setRelationship(e.target.value)}
+                      placeholder="Mother / Spouse / Child"
+                      className="input-field"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="mb-1 block text-xs font-medium text-slate-700">
+                      Email(s) (comma-separated)
+                    </label>
+                    <input
+                      value={emails}
+                      onChange={(e) => setEmails(e.target.value)}
+                      placeholder="mother@example.com"
+                      className="input-field"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-slate-700">
+                      Phone(s) (comma-separated)
+                    </label>
+                    <input
+                      value={phones}
+                      onChange={(e) => setPhones(e.target.value)}
+                      placeholder="9876543210"
+                      className="input-field"
+                    />
+                  </div>
+                  <div className="sm:col-span-2 lg:col-span-3">
+                    <button
+                      type="submit"
+                      disabled={addingBeneficiary}
+                      className="btn-primary"
+                    >
+                      <Plus className="h-4 w-4" />
+                      {addingBeneficiary ? "Adding..." : "Add Beneficiary"}
+                    </button>
+                  </div>
+                </form>
+              </section>
+            )}
 
-            <input
-              id="beneficiary-first-name"
-              type="text"
-              value={firstName}
-              onChange={(e) => setFirstName(e.target.value)}
-              maxLength={80}
-              required
-              placeholder="Enter first name"
-              style={{
-                display: "block",
-                width: "100%",
-                padding: "10px",
-                margin: "8px 0 16px",
-                border: "1px solid #ccc",
-                borderRadius: "6px"
-              }}
-            />
+            <section className="surface-card overflow-hidden">
+              <div className="border-b border-slate-200 px-6 py-4">
+                <h2 className="text-base font-semibold text-slate-900">
+                  Named Beneficiaries ({beneficiaries.length})
+                </h2>
+              </div>
 
-            <label htmlFor="beneficiary-last-name">
-              Last Name
-            </label>
+              {beneficiaries.length === 0 ? (
+                <div className="p-8 text-center text-sm text-slate-500">
+                  No beneficiaries added yet.
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-100">
+                  {beneficiaries.map((b) => (
+                    <div key={b.beneficiary_id} className="p-6">
+                      {editingBeneficiaryId === b.beneficiary_id ? (
+                        <form
+                          onSubmit={handleUpdateBeneficiary}
+                          className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3"
+                        >
+                          <input
+                            required
+                            value={editFirstName}
+                            onChange={(e) => setEditFirstName(e.target.value)}
+                            placeholder="First name"
+                            className="input-field"
+                          />
+                          <input
+                            required
+                            value={editLastName}
+                            onChange={(e) => setEditLastName(e.target.value)}
+                            placeholder="Last name"
+                            className="input-field"
+                          />
+                          <input
+                            required
+                            value={editRelationship}
+                            onChange={(e) =>
+                              setEditRelationship(e.target.value)
+                            }
+                            placeholder="Relationship"
+                            className="input-field"
+                          />
+                          <input
+                            value={editEmails}
+                            onChange={(e) => setEditEmails(e.target.value)}
+                            placeholder="Emails (comma-separated)"
+                            className="input-field sm:col-span-2"
+                          />
+                          <input
+                            value={editPhones}
+                            onChange={(e) => setEditPhones(e.target.value)}
+                            placeholder="Phones (comma-separated)"
+                            className="input-field"
+                          />
+                          <div className="flex gap-2 sm:col-span-2 lg:col-span-3">
+                            <button
+                              type="submit"
+                              disabled={savingBeneficiary}
+                              className="btn-teal py-1.5 text-xs"
+                            >
+                              {savingBeneficiary ? "Saving..." : "Save Changes"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={cancelEditingBeneficiary}
+                              className="btn-secondary py-1.5 text-xs"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        </form>
+                      ) : (
+                        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+                          <div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <h3 className="text-sm font-semibold text-slate-900">
+                                {b.first_name} {b.last_name}
+                              </h3>
+                              <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">
+                                {b.relationship}
+                              </span>
+                              {b.user_id && (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-teal-50 px-2 py-0.5 text-[11px] font-medium text-teal-800">
+                                  <CheckCircle2 className="h-3 w-3" />
+                                  Account Linked
+                                </span>
+                              )}
+                            </div>
+                            <div className="mt-1.5 flex flex-wrap gap-4 text-xs text-slate-500">
+                              <span className="inline-flex items-center gap-1">
+                                <Mail className="h-3.5 w-3.5 text-slate-400" />
+                                {b.emails.length > 0
+                                  ? b.emails.join(", ")
+                                  : "No email"}
+                              </span>
+                              <span className="inline-flex items-center gap-1">
+                                <Phone className="h-3.5 w-3.5 text-slate-400" />
+                                {b.phones.length > 0
+                                  ? b.phones.join(", ")
+                                  : "No phone"}
+                              </span>
+                            </div>
+                          </div>
 
-            <input
-              id="beneficiary-last-name"
-              type="text"
-              value={lastName}
-              onChange={(e) => setLastName(e.target.value)}
-              maxLength={80}
-              required
-              placeholder="Enter last name"
-              style={{
-                display: "block",
-                width: "100%",
-                padding: "10px",
-                margin: "8px 0 16px",
-                border: "1px solid #ccc",
-                borderRadius: "6px"
-              }}
-            />
-
-            <label htmlFor="beneficiary-relationship">
-              Relationship
-            </label>
-
-            <input
-              id="beneficiary-relationship"
-              type="text"
-              value={relationship}
-              onChange={(e) => setRelationship(e.target.value)}
-              maxLength={60}
-              required
-              placeholder="Example: Brother, Sister, Parent"
-              style={{
-                display: "block",
-                width: "100%",
-                padding: "10px",
-                margin: "8px 0 16px",
-                border: "1px solid #ccc",
-                borderRadius: "6px"
-              }}
-            />
-
-            <label htmlFor="beneficiary-emails">
-              Email Addresses
-            </label>
-
-            <input
-              id="beneficiary-emails"
-              type="text"
-              value={emails}
-              onChange={(e) => setEmails(e.target.value)}
-              placeholder="Enter emails separated by commas"
-              style={{
-                display: "block",
-                width: "100%",
-                padding: "10px",
-                margin: "8px 0 16px",
-                border: "1px solid #ccc",
-                borderRadius: "6px"
-              }}
-            />
-
-            <label htmlFor="beneficiary-phones">
-              Phone Numbers
-            </label>
-
-            <input
-              id="beneficiary-phones"
-              type="text"
-              value={phones}
-              onChange={(e) => setPhones(e.target.value)}
-              placeholder="Enter phone numbers separated by commas"
-              style={{
-                display: "block",
-                width: "100%",
-                padding: "10px",
-                margin: "8px 0 16px",
-                border: "1px solid #ccc",
-                borderRadius: "6px"
-              }}
-            />
-
-            <button
-              type="submit"
-              disabled={addingBeneficiary}
-            >
-              {addingBeneficiary
-                ? "Adding Beneficiary..."
-                : "Add Beneficiary"}
-            </button>
-          </form>
-        ) : (
-          <p>
-            This will is {will.status}. Adding beneficiaries is unavailable.
-          </p>
-        )}
-      </div>
-      {/* Asset Allocation */}
-<section
-  style={{
-    marginTop: "24px",
-    padding: "24px",
-    border: "1px solid #ddd",
-    borderRadius: "8px",
-  }}
->
-  <h2>Asset Allocation</h2>
-  <p>Allocate your assets among the beneficiaries of this will.</p>
-
-  {canEdit && (
-    <div style={{ marginTop: "16px" }}>
-      <label>Choose Asset</label>
-      <select
-        value={selectedAssetId}
-        onChange={(e) => setSelectedAssetId(e.target.value)}
-        style={{ display: "block", width: "100%", padding: "8px", marginBottom: "12px" }}
-      >
-        <option value="">Select an asset</option>
-        {assets.map((asset) => (
-          <option key={asset.asset_id} value={asset.asset_id}>
-            {asset.asset_name}
-          </option>
-        ))}
-      </select>
-
-      {selectedAsset && (
-        <div style={{ marginBottom: "12px" }}>
-          <p>Type: {selectedAsset.asset_type}</p>
-          <p>
-            Estimated value:{" "}
-            {Number(selectedAsset.estimated_value).toLocaleString("en-IN", {
-              style: "currency",
-              currency: "INR",
-            })}
-          </p>
-          <p>Ownership: {selectedAsset.ownership_percentage}%</p>
-          <p>Already allocated: {allocatedForSelectedAsset}%</p>
-          <p>Remaining ownership: {remainingOwnership}%</p>
-        </div>
-      )}
-
-      <label>Choose Beneficiary</label>
-      <select
-        value={selectedBeneficiaryId}
-        onChange={(e) => setSelectedBeneficiaryId(e.target.value)}
-        style={{ display: "block", width: "100%", padding: "8px", marginBottom: "12px" }}
-      >
-        <option value="">Select a beneficiary</option>
-        {beneficiaries.map((beneficiary) => (
-          <option
-            key={beneficiary.beneficiary_id}
-            value={beneficiary.beneficiary_id}
-          >
-            {beneficiary.first_name} {beneficiary.last_name} (
-            {beneficiary.relationship})
-          </option>
-        ))}
-      </select>
-
-      <label>Allocation Percentage (%)</label>
-      <input
-        type="number"
-        min="0.01"
-        max={remainingOwnership}
-        step="0.01"
-        value={allocationPercentage}
-        onChange={(e) => setAllocationPercentage(e.target.value)}
-        placeholder="Enter percentage"
-        style={{ display: "block", width: "100%", padding: "8px", marginBottom: "12px" }}
-      />
-
-      {selectedAsset && Number(allocationPercentage) > 0 && (
-        <p>
-          Estimated allocation amount:{" "}
-          {estimatedAllocationAmount.toLocaleString("en-IN", {
-            style: "currency",
-            currency: "INR",
-          })}
-        </p>
-      )}
-
-      <label>Notes (optional)</label>
-      <textarea
-        value={allocationNotes}
-        onChange={(e) => setAllocationNotes(e.target.value)}
-        rows={3}
-        placeholder="Add allocation notes"
-        style={{ display: "block", width: "100%", padding: "8px", marginBottom: "12px" }}
-      />
-
-      {allocationMessage && (
-        <p style={{ color: allocationError ? "red" : "green" }}>
-          {allocationMessage}
-        </p>
-      )}
-
-      <button
-        onClick={handleSaveAllocation}
-        disabled={savingAllocation}
-        style={{ padding: "10px 16px", marginRight: "8px" }}
-      >
-        {savingAllocation
-          ? "Saving..."
-          : editingAllocationId
-            ? "Update Allocation"
-            : "Save Allocation"}
-      </button>
-
-      {editingAllocationId !== null && (
-        <button onClick={handleCancelAllocationEdit} type="button">
-          Cancel Edit
-        </button>
-      )}
-
-      {assets.length === 0 && (
-        <p>You have no assets yet. Add an asset before creating an allocation.</p>
-      )}
-
-      {beneficiaries.length === 0 && (
-        <p>Add a beneficiary to this will before creating an allocation.</p>
-      )}
-    </div>
-  )}
-
-  <h3 style={{ marginTop: "24px" }}>Current Allocations</h3>
-
-  {allocations.length === 0 ? (
-    <p>No allocations have been added to this will yet.</p>
-  ) : (
-    <div style={{ overflowX: "auto" }}>
-      <table style={{ width: "100%", borderCollapse: "collapse" }}>
-        <thead>
-          <tr>
-            <th style={{ padding: "8px", textAlign: "left" }}>Beneficiary</th>
-            <th style={{ padding: "8px", textAlign: "left" }}>Asset</th>
-            <th style={{ padding: "8px", textAlign: "left" }}>Share</th>
-            <th style={{ padding: "8px", textAlign: "left" }}>Estimated Amount</th>
-            <th style={{ padding: "8px", textAlign: "left" }}>Status</th>
-            {canEdit && <th style={{ padding: "8px" }}>Actions</th>}
-          </tr>
-        </thead>
-        <tbody>
-          {allocations.map((allocation) => (
-            <tr key={allocation.settlement_id}>
-              <td style={{ padding: "8px", borderTop: "1px solid #ddd" }}>
-                {allocation.first_name} {allocation.last_name}
-              </td>
-              <td style={{ padding: "8px", borderTop: "1px solid #ddd" }}>
-                {allocation.asset_name}
-              </td>
-              <td style={{ padding: "8px", borderTop: "1px solid #ddd" }}>
-                {allocation.share_percentage}%
-              </td>
-              <td style={{ padding: "8px", borderTop: "1px solid #ddd" }}>
-                {Number(allocation.estimated_amount).toLocaleString("en-IN", {
-                  style: "currency",
-                  currency: "INR",
-                })}
-              </td>
-              <td style={{ padding: "8px", borderTop: "1px solid #ddd" }}>
-                {allocation.settlement_status}
-              </td>
-              {canEdit && (
-                <td style={{ padding: "8px", borderTop: "1px solid #ddd" }}>
-                  <button
-                    onClick={() => handleEditAllocation(allocation)}
-                    style={{ marginRight: "8px" }}
-                  >
-                    Edit
-                  </button>
-                  <button
-                    onClick={() =>
-                      handleDeleteAllocation(allocation.settlement_id)
-                    }
-                  >
-                    Delete
-                  </button>
-                </td>
+                          {canEdit && (
+                            <div className="flex gap-2">
+                              <button
+                                type="button"
+                                onClick={() => startEditingBeneficiary(b)}
+                                className="btn-secondary py-1.5 text-xs"
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteBeneficiary(b)}
+                                disabled={
+                                  deletingBeneficiaryId === b.beneficiary_id
+                                }
+                                className="btn-danger py-1.5 text-xs"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                Delete
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
               )}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  )}
-</section>
-      {/* Compare Versions */}
-      <div className="card">
-        <h2>Compare Versions</h2>
-
-        <p>
-          Select two versions to view their saved content side by side.
-        </p>
-
-        <label htmlFor="version-a">First Version</label>
-
-        <select
-          id="version-a"
-          value={selectedVersionA}
-          onChange={(e) => setSelectedVersionA(e.target.value)}
-          style={{
-            display: "block",
-            width: "100%",
-            padding: "10px",
-            margin: "8px 0 16px"
-          }}
-        >
-          <option value="">Select a version</option>
-          {versions.map((version) => (
-            <option
-              key={version.version_id}
-              value={version.version_id}
-            >
-              Version {version.version_number}
-            </option>
-          ))}
-        </select>
-
-        <label htmlFor="version-b">Second Version</label>
-
-        <select
-          id="version-b"
-          value={selectedVersionB}
-          onChange={(e) => setSelectedVersionB(e.target.value)}
-          style={{
-            display: "block",
-            width: "100%",
-            padding: "10px",
-            margin: "8px 0 16px"
-          }}
-        >
-          <option value="">Select a version</option>
-          {versions.map((version) => (
-            <option
-              key={version.version_id}
-              value={version.version_id}
-            >
-              Version {version.version_number}
-            </option>
-          ))}
-        </select>
-
-        {versionA && versionB ? (
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(250px, 1fr))",
-              gap: "16px"
-            }}
-          >
-            <div>
-              <h3>Version {versionA.version_number}</h3>
-              <pre
-                style={{
-                  whiteSpace: "pre-wrap",
-                  overflowWrap: "anywhere",
-                  padding: "12px",
-                  border: "1px solid #ccc",
-                  borderRadius: "6px",
-                  minHeight: "120px"
-                }}
-              >
-                {versionA.content || "No content available."}
-              </pre>
-            </div>
-
-            <div>
-              <h3>Version {versionB.version_number}</h3>
-              <pre
-                style={{
-                  whiteSpace: "pre-wrap",
-                  overflowWrap: "anywhere",
-                  padding: "12px",
-                  border: "1px solid #ccc",
-                  borderRadius: "6px",
-                  minHeight: "120px"
-                }}
-              >
-                {versionB.content || "No content available."}
-              </pre>
-            </div>
+            </section>
           </div>
-        ) : (
-          <p>Select two versions to compare their contents.</p>
         )}
-      </div>
 
-      {/* Version History */}
-      <div className="card">
-        <h2>Version History</h2>
+        {/* TAB 3: EXECUTORS */}
+        {activeTab === "executors" && (
+          <div className="space-y-6">
+            {executorMessage && (
+              <AlertBanner
+                type={executorError ? "error" : "success"}
+                message={executorMessage}
+                onDismiss={() => setExecutorMessage("")}
+              />
+            )}
 
-        {versions.length === 0 ? (
-          <p>No versions available for this will.</p>
-        ) : (
-          <ul>
-            {versions.map((version) => (
-              <li key={version.version_id}>
-                <h3>Version {version.version_number}</h3>
-
-                <p>
-                  <strong>Version ID:</strong> {version.version_id}
+            {canEdit && (
+              <section className="surface-card p-6">
+                <h2 className="text-base font-semibold text-slate-900">
+                  Appoint Executor
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Executors appointed by email can accept/decline and review
+                  claims once the will is finalized.
                 </p>
 
-                <p>
-                  <strong>Status:</strong> {version.version_status}
+                <form
+                  onSubmit={handleAddExecutor}
+                  className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
+                >
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-slate-700">
+                      Executor Name *
+                    </label>
+                    <input
+                      required
+                      value={executorName}
+                      onChange={(e) => setExecutorName(e.target.value)}
+                      placeholder="Vikram Sharma"
+                      className="input-field"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-slate-700">
+                      Role
+                    </label>
+                    <input
+                      value={executorRole}
+                      onChange={(e) => setExecutorRole(e.target.value)}
+                      placeholder="Primary Executor"
+                      className="input-field"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-slate-700">
+                      Appointment Date
+                    </label>
+                    <input
+                      type="date"
+                      value={appointmentDate}
+                      onChange={(e) => setAppointmentDate(e.target.value)}
+                      className="input-field"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="mb-1 block text-xs font-medium text-slate-700">
+                      Executor Email *
+                    </label>
+                    <input
+                      required
+                      type="email"
+                      value={executorEmail}
+                      onChange={(e) => setExecutorEmail(e.target.value)}
+                      placeholder="executor@example.com"
+                      className="input-field"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-slate-700">
+                      Phone
+                    </label>
+                    <input
+                      value={executorPhone}
+                      onChange={(e) => setExecutorPhone(e.target.value)}
+                      placeholder="9876543210"
+                      className="input-field"
+                    />
+                  </div>
+                  <div className="sm:col-span-2 lg:col-span-3">
+                    <button
+                      type="submit"
+                      disabled={addingExecutor}
+                      className="btn-primary"
+                    >
+                      <Plus className="h-4 w-4" />
+                      {addingExecutor ? "Appointing..." : "Appoint Executor"}
+                    </button>
+                  </div>
+                </form>
+              </section>
+            )}
+
+            <section className="surface-card overflow-hidden">
+              <div className="border-b border-slate-200 px-6 py-4">
+                <h2 className="text-base font-semibold text-slate-900">
+                  Appointed Executors ({executors.length})
+                </h2>
+              </div>
+
+              {executors.length === 0 ? (
+                <div className="p-8 text-center text-sm text-slate-500">
+                  No executors appointed yet.
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-100">
+                  {executors.map((ex) => (
+                    <div
+                      key={ex.executor_id}
+                      className="flex flex-col justify-between gap-4 p-6 sm:flex-row sm:items-center"
+                    >
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          <h3 className="text-sm font-semibold text-slate-900">
+                            {ex.executor_name}
+                          </h3>
+                          <span className="rounded bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">
+                            {ex.executor_role}
+                          </span>
+                          <StatusBadge status={ex.status} />
+                        </div>
+                        <div className="mt-1.5 flex flex-wrap gap-4 text-xs text-slate-500">
+                          <span className="inline-flex items-center gap-1">
+                            <Mail className="h-3.5 w-3.5 text-slate-400" />
+                            {ex.emails.join(", ") || "No email"}
+                          </span>
+                          <span className="inline-flex items-center gap-1">
+                            <Phone className="h-3.5 w-3.5 text-slate-400" />
+                            {ex.phones.join(", ") || "No phone"}
+                          </span>
+                          {ex.appointment_date && (
+                            <span className="inline-flex items-center gap-1">
+                              <Calendar className="h-3.5 w-3.5 text-slate-400" />
+                              {String(ex.appointment_date).slice(0, 10)}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      {canEdit && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteExecutor(ex.executor_id)}
+                          className="btn-danger py-1.5 text-xs"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          Remove
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+
+        {/* TAB 4: ASSET ALLOCATIONS */}
+        {activeTab === "allocations" && (
+          <div className="space-y-6">
+            {allocationMessage && (
+              <AlertBanner
+                type={allocationError ? "error" : "success"}
+                message={allocationMessage}
+                onDismiss={() => setAllocationMessage("")}
+              />
+            )}
+
+            {canEdit && (
+              <section className="surface-card p-6">
+                <h2 className="text-base font-semibold text-slate-900">
+                  {editingAllocationId
+                    ? "Edit Asset Allocation"
+                    : "Allocate Asset Share"}
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  MySQL triggers automatically compute estimated amount and
+                  prevent allocations exceeding your owned percentage.
                 </p>
 
-                <p>
-                  <strong>Created:</strong>{" "}
-                  {formatDate(version.created_at)}
-                </p>
+                <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-slate-700">
+                      Asset *
+                    </label>
+                    <select
+                      value={selectedAssetId}
+                      onChange={(e) => setSelectedAssetId(e.target.value)}
+                      className="input-field"
+                    >
+                      <option value="">Select asset...</option>
+                      {assets.map((a) => (
+                        <option key={a.asset_id} value={a.asset_id}>
+                          {a.asset_name} ({a.ownership_percentage}% owned)
+                        </option>
+                      ))}
+                    </select>
+                  </div>
 
-                <p>
-                  <strong>Summary:</strong>{" "}
-                  {version.content_summary || "No summary available"}
-                </p>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-slate-700">
+                      Beneficiary *
+                    </label>
+                    <select
+                      value={selectedBeneficiaryId}
+                      onChange={(e) => setSelectedBeneficiaryId(e.target.value)}
+                      className="input-field"
+                    >
+                      <option value="">Select beneficiary...</option>
+                      {beneficiaries.map((b) => (
+                        <option
+                          key={b.beneficiary_id}
+                          value={b.beneficiary_id}
+                        >
+                          {b.first_name} {b.last_name} ({b.relationship})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
 
-                <p>
-                  <strong>Change Notes:</strong>{" "}
-                  {version.change_notes || "No change notes"}
-                </p>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-slate-700">
+                      Share Percentage (%) *
+                    </label>
+                    <input
+                      type="number"
+                      min="0.01"
+                      max="100"
+                      step="0.01"
+                      value={allocationPercentage}
+                      onChange={(e) => setAllocationPercentage(e.target.value)}
+                      placeholder="e.g. 50"
+                      className="input-field"
+                    />
+                  </div>
 
-                <p>
-                  <strong>Finalized:</strong>{" "}
-                  {formatDate(version.finalized_at)}
-                </p>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-slate-700">
+                      Notes
+                    </label>
+                    <input
+                      value={allocationNotes}
+                      onChange={(e) => setAllocationNotes(e.target.value)}
+                      placeholder="Optional settlement notes"
+                      className="input-field"
+                    />
+                  </div>
+                </div>
 
-                <details>
-                  <summary>View this version's content</summary>
-                  <pre
-                    style={{
-                      whiteSpace: "pre-wrap",
-                      overflowWrap: "anywhere"
-                    }}
+                {selectedAsset && (
+                  <div className="mt-4 flex flex-wrap gap-6 rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600 tabular-nums">
+                    <span>
+                      Remaining Available:{" "}
+                      <strong className="text-slate-900">
+                        {remainingOwnership.toFixed(2)}%
+                      </strong>
+                    </span>
+                    <span>
+                      Estimated Share Value:{" "}
+                      <strong className="text-teal-700">
+                        ₹
+                        {estimatedAllocationAmount.toLocaleString("en-IN", {
+                          maximumFractionDigits: 2,
+                        })}
+                      </strong>
+                    </span>
+                  </div>
+                )}
+
+                <div className="mt-4 flex flex-wrap gap-3">
+                  <button
+                    type="button"
+                    onClick={handleSaveAllocation}
+                    disabled={savingAllocation}
+                    className="btn-primary"
                   >
-                    {version.content || "No content saved in this version."}
-                  </pre>
-                </details>
-
-                {canEdit &&
-                  version.version_id !== will.current_version_id && (
+                    <Plus className="h-4 w-4" />
+                    {savingAllocation
+                      ? "Saving..."
+                      : editingAllocationId
+                        ? "Update Allocation"
+                        : "Add Allocation"}
+                  </button>
+                  {editingAllocationId && (
                     <button
                       type="button"
-                      onClick={() => handleRestore(version)}
-                      disabled={saving || !version.content?.trim()}
-                      style={{ marginTop: "10px" }}
+                      onClick={handleCancelAllocationEdit}
+                      className="btn-secondary"
                     >
-                      Restore This Version
+                      Cancel Edit
                     </button>
                   )}
+                </div>
+              </section>
+            )}
 
-                <hr />
-              </li>
-            ))}
-          </ul>
+            <section className="surface-card overflow-hidden">
+              <div className="border-b border-slate-200 px-6 py-4">
+                <h2 className="text-base font-semibold text-slate-900">
+                  Recorded Bequest Allocations ({allocations.length})
+                </h2>
+              </div>
+
+              {allocations.length === 0 ? (
+                <div className="p-8 text-center text-sm text-slate-500">
+                  No asset allocations recorded for this will version yet.
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                      <tr>
+                        <th className="px-4 py-3">Asset</th>
+                        <th className="px-4 py-3">Beneficiary</th>
+                        <th className="px-4 py-3">Share</th>
+                        <th className="px-4 py-3">Estimated Amount</th>
+                        <th className="px-4 py-3">Status</th>
+                        {canEdit && (
+                          <th className="px-4 py-3 text-right">Actions</th>
+                        )}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {allocations.map((al) => (
+                        <tr
+                          key={al.settlement_id}
+                          className="hover:bg-slate-50/70"
+                        >
+                          <td className="px-4 py-3 font-medium text-slate-900">
+                            {al.asset_name}
+                          </td>
+                          <td className="px-4 py-3 text-slate-700">
+                            {al.first_name} {al.last_name}{" "}
+                            <span className="text-xs text-slate-400">
+                              ({al.relationship})
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 font-semibold text-slate-900 tabular-nums">
+                            {al.share_percentage}%
+                          </td>
+                          <td className="px-4 py-3 font-semibold text-teal-700 tabular-nums">
+                            ₹{Number(al.estimated_amount).toLocaleString("en-IN")}
+                          </td>
+                          <td className="px-4 py-3">
+                            <StatusBadge status={al.settlement_status} />
+                          </td>
+                          {canEdit && (
+                            <td className="px-4 py-3">
+                              <div className="flex justify-end gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => handleEditAllocation(al)}
+                                  className="btn-secondary py-1 text-xs"
+                                >
+                                  Edit
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleDeleteAllocation(al.settlement_id)
+                                  }
+                                  className="btn-danger py-1 text-xs"
+                                >
+                                  Delete
+                                </button>
+                              </div>
+                            </td>
+                          )}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          </div>
         )}
       </div>
-    </main>
+    </AppShell>
   );
 }

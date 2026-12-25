@@ -19,7 +19,6 @@ type VersionRow = RowDataPacket & {
   created_at: Date;
   version_status: string;
   content_summary: string | null;
-  content: string | null;
   finalized_at: Date | null;
   change_notes: string | null;
 };
@@ -72,7 +71,7 @@ export async function GET(
 
     const [versionRows] = await pool.execute<VersionRow[]>(
       `SELECT version_id, version_number, created_at,
-              version_status, content_summary, content,
+              version_status, content_summary,
               finalized_at, change_notes
        FROM WILL_VERSION
        WHERE will_id = ?
@@ -87,8 +86,11 @@ export async function GET(
 
     return NextResponse.json({
       will,
-      versions: versionRows,
-      content: currentVersion?.content ?? ""
+      versions: versionRows.map((v) => ({
+        ...v,
+        content: v.content_summary ?? "",
+      })),
+      content: currentVersion?.content_summary ?? "",
     });
   } catch (error) {
     console.error("Will details API error:", error);
@@ -209,12 +211,11 @@ export async function PUT(
     const [insertResult] = await connection.execute(
       `INSERT INTO WILL_VERSION
        (will_id, version_number, version_status,
-        content_summary, content, change_notes)
-       VALUES (?, ?, 'DRAFT', ?, ?, ?)`,
+        content_summary, change_notes)
+       VALUES (?, ?, 'DRAFT', ?, ?)`,
       [
         id,
         nextVersion,
-        `Draft version ${nextVersion}`,
         content,
         changeNotes?.trim() || "Updated draft"
       ]
@@ -260,6 +261,24 @@ export async function PUT(
     );
 
     await connection.commit();
+
+    try {
+      const vUrl = process.env.VECTOR_SERVICE_URL;
+      const vToken = process.env.VECTOR_API_TOKEN;
+      if (vUrl && vToken) {
+        void fetch(`${vUrl}/index_will`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${vToken}` },
+          body: JSON.stringify({
+            will_id: Number(id),
+            version_id: newVersionId,
+            title: will.will_title,
+            content,
+            user_id: will.user_id,
+          }),
+        }).catch(() => {});
+      }
+    } catch {}
 
     return NextResponse.json({
       message: "Will saved successfully.",

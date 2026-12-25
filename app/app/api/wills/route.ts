@@ -21,7 +21,19 @@ export async function POST(req:Request){
   const [w]=await conn.execute<ResultSetHeader>("INSERT INTO WILL(user_id,will_title,status) VALUES(?,?,'DRAFT')",[user.userId,title]);
   const [v]=await conn.execute<ResultSetHeader>("INSERT INTO WILL_VERSION(will_id,version_number,version_status,content_summary,change_notes) VALUES(?,1,'DRAFT','Initial draft','Created in web app')",[w.insertId]);
   await conn.execute("UPDATE WILL SET current_version_id=? WHERE will_id=? AND user_id=?",[v.insertId,w.insertId,user.userId]);
-  await conn.commit();return NextResponse.json({message:"Will draft created",willId:w.insertId},{status:201});
+  await conn.commit();
+  try {
+    const vUrl = process.env.VECTOR_SERVICE_URL;
+    const vToken = process.env.VECTOR_API_TOKEN;
+    if (vUrl && vToken) {
+      void fetch(`${vUrl}/index_will`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${vToken}` },
+        body: JSON.stringify({ will_id: w.insertId, version_id: v.insertId, title, content: "Initial draft created in web app", user_id: user.userId })
+      }).catch(() => {});
+    }
+  } catch {}
+  return NextResponse.json({message:"Will draft created",willId:w.insertId},{status:201});
  }catch(e){
   if(conn){try{await conn.rollback()}catch(rollbackError){console.error("Rollback failed; connection may need disposal",rollbackError)}}
   console.error(e);return NextResponse.json({error:"Could not create will."},{status:500})

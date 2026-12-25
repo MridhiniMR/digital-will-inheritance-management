@@ -16,6 +16,13 @@ export async function POST(req:Request){
   await conn.execute("INSERT INTO USER_EMAIL(user_id,email) VALUES(?,?)",[u.insertId,email]);
   if(phone) await conn.execute("INSERT INTO USER_PHONE(user_id,phone) VALUES(?,?)",[u.insertId,phone]);
   await conn.execute("INSERT INTO APP_USER_ROLE(user_id,role,account_status) VALUES(?,'USER','ACTIVE')",[u.insertId]);
+  await conn.execute(
+    `UPDATE BENEFICIARY b
+     JOIN BENEFICIARY_EMAIL be ON b.beneficiary_id = be.beneficiary_id
+     SET b.user_id = ?
+     WHERE be.email = ? AND b.user_id IS NULL`,
+    [u.insertId, email]
+  );
   await conn.commit();return NextResponse.json({message:"Account created. You can log in.",userId:u.insertId},{status:201});
  }catch(e){if(conn)await conn.rollback();const code=(e as {code?:string})?.code;if(code==="ER_DUP_ENTRY")return NextResponse.json({error:"This email is already registered."},{status:409});console.error(e);return NextResponse.json({error:"Registration failed; check server/database setup."},{status:500})}
  finally{conn?.release()}
